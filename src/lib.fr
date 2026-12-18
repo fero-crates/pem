@@ -1,13 +1,12 @@
-//! Reading and writing PEM (RFC 7468), with the API of Rust's `pem` crate.
+//! Reading and writing PEM (RFC 7468).
 //!
 //! A PEM block is binary data (a certificate, a key) as base64 between
 //! `-----BEGIN <tag>-----` and `-----END <tag>-----` lines. [`parse`] and
 //! [`parse_many`] read blocks into [`Pem`] values; [`encode`] and
 //! [`encode_many`] write them.
 //!
-//! Text outside the blocks is ignored (as in the crate and Go's
-//! `encoding/pem`); RFC 1421 headers (`Proc-Type: ...`) are skipped, not
-//! kept.
+//! Text outside the blocks is ignored; RFC 1421 headers (`Proc-Type: ...`)
+//! are skipped, not kept.
 //!
 //! # Examples
 //!
@@ -24,7 +23,17 @@
 //! assert_eq!(blocks[1].tag(), "PRIVATE KEY");
 //! ```
 
-use std::{convert::AsRef, error::Error, fmt::{self, Display, Formatter}, iter::Iterator, option::Option::{self, None, Some}, result::Result::{self, Err, Ok}, string::{String, ToString}, vec::Vec};
+use std::{
+    convert::AsRef,
+    error::Error,
+    fmt::{self, Display, Formatter},
+    iter::Iterator,
+    option::Option::{self, None, Some},
+    result::Result::{self, Err, Ok},
+    string::{String, ToString},
+    vec::Vec,
+};
+
 use base64::prelude::*;
 
 /// The error returned when PEM input cannot be read.
@@ -57,9 +66,9 @@ impl Display for PemError {
         match self {
             PemError::MissingBeginTag => f.write_str("missing BEGIN tag"),
             PemError::MissingEndTag => f.write_str("missing END tag"),
-            PemError::MismatchedTags(a, b) => f.write_fmt(
-                format_args!("mismatching BEGIN (\"{}\") and END (\"{}\") tags", a, b),
-            ),
+            PemError::MismatchedTags(a, b) => {
+                f.write_fmt(format_args!("mismatching BEGIN (\"{}\") and END (\"{}\") tags", a, b))
+            }
             PemError::InvalidData(e) => f.write_fmt(format_args!("invalid data: {}", e)),
         }
     }
