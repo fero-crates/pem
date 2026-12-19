@@ -168,7 +168,7 @@ fn next_block(lines: &[&str], i: &mut usize) -> Option<Result<Pem, PemError>> {
                 });
             }
             // Headers come first, up to a blank line.
-            if in_headers && l.contains(":") {
+            if in_headers && l.contains(':') {
                 continue;
             }
             in_headers = false;
@@ -259,7 +259,7 @@ pub fn encode(pem: &Pem) -> String {
         out.push_str("\r\n");
         i = end;
     }
-    out.push_str(format!("-----END {}-----\r\n", pem.tag).as_str());
+    let _ = std::fmt::write(&mut out, format_args!("-----END {}-----\r\n", pem.tag));
     out
 }
 
