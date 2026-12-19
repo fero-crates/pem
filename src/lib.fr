@@ -238,8 +238,8 @@ pub fn parse_many<B: AsRef<[u8]>>(input: B) -> Result<Vec<Pem>, PemError> {
     Ok(out)
 }
 
-/// Encodes a block as PEM text: 64 base64 characters a line, with `"\r\n"`
-/// line ends (as the crate's default).
+/// Encodes a block as PEM text: 64 base64 characters per line, with `"\r\n"`
+/// line endings.
 ///
 /// # Examples
 ///
