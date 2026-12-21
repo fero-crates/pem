@@ -1,3 +1,5 @@
+#![deny(missing_docs)]
+
 //! Reading and writing PEM (RFC 7468).
 //!
 //! A PEM block is binary data (a certificate, a key) as base64 between
