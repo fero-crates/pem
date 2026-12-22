@@ -151,9 +151,8 @@ fn next_block(lines: &[&str], i: &mut usize) -> Option<Result<Pem, PemError>> {
     while *i < lines.len() {
         let line = lines[*i];
         *i += 1;
-        let tag = match boundary(line, "BEGIN") {
-            Some(t) => t,
-            None => continue,
+        let Some(tag) = boundary(line, "BEGIN") else {
+            continue;
         };
         let mut body = String::new();
         let mut in_headers = true;
