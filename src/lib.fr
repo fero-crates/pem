@@ -272,3 +272,143 @@ pub fn encode_many(pems: &[Pem]) -> String {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roundtrip_single_block() {
+        let p = Pem::new("CERTIFICATE", Vec::from(b"hello world"));
+        let encoded = encode(&p);
+        assert_eq!(
+            encoded,
+            "-----BEGIN CERTIFICATE-----\r\naGVsbG8gd29ybGQ=\r\n-----END CERTIFICATE-----\r\n"
+        );
+        let decoded = parse(&encoded).unwrap();
+        assert_eq!(decoded, p);
+        assert_eq!(decoded.tag(), "CERTIFICATE");
+        assert_eq!(decoded.contents(), b"hello world");
+        assert_eq!(decoded.into_contents(), b"hello world");
+    }
+
+    #[test]
+    fn roundtrip_empty_contents() {
+        let p = Pem::new("EMPTY", Vec::new());
+        let encoded = encode(&p);
+        assert_eq!(encoded, "-----BEGIN EMPTY-----\r\n-----END EMPTY-----\r\n");
+        let decoded = parse(&encoded).unwrap();
+        assert_eq!(decoded, p);
+        assert!(decoded.contents().is_empty());
+    }
+
+    #[test]
+    fn roundtrip_long_payload_wraps_at_64_chars() {
+        let mut data = Vec::new();
+        for i in 0..100u8 {
+            data.push(i);
+        }
+        let p = Pem::new("PRIVATE KEY", data.clone());
+        let encoded = encode(&p);
+        let lines: Vec<&str> = encoded.split("\r\n").collect();
+        assert_eq!(lines[0], "-----BEGIN PRIVATE KEY-----");
+        // 100 bytes -> 136 base64 chars -> 64, 64, 8
+        assert_eq!(lines[1].len(), 64);
+        assert_eq!(lines[2].len(), 64);
+        assert_eq!(lines[3].len(), 8);
+        assert_eq!(lines[4], "-----END PRIVATE KEY-----");
+        assert_eq!(lines[5], "");
+
+        let decoded = parse(encoded.as_bytes()).unwrap();
+        assert_eq!(decoded.tag(), "PRIVATE KEY");
+        assert_eq!(decoded.contents(), data.as_slice());
+    }
+
+    #[test]
+    fn roundtrip_parse_many_and_encode_many() {
+        let blocks = vec![
+            Pem::new("CERTIFICATE", vec![1u8, 2, 3]),
+            Pem::new("RSA PRIVATE KEY", vec![4u8, 5, 6, 7]),
+            Pem::new("PUBLIC KEY", Vec::new()),
+        ];
+        let encoded = encode_many(blocks.as_slice());
+        let decoded = parse_many(&encoded).unwrap();
+        assert_eq!(decoded, blocks);
+
+        // `parse` returns only the first block.
+        let first = parse(&encoded).unwrap();
+        assert_eq!(first, blocks[0]);
+
+        // Empty slice / no-block input.
+        assert_eq!(encode_many(&[]), "");
+        assert!(parse_many("just some prose\nno pem here\n").unwrap().is_empty());
+    }
+
+    #[test]
+    fn ignores_surrounding_text_and_rfc1421_headers() {
+        let mut input = String::from("Bag Attributes\n");
+        input.push_str("    friendlyName: Example Cert\n");
+        input.push_str("-----BEGIN ENCRYPTED PRIVATE KEY-----\n");
+        input.push_str("Proc-Type: 4,ENCRYPTED\n");
+        input.push_str("DEK-Info: AES-128-CBC,0123456789ABCDEF\n");
+        input.push('\n');
+        input.push_str("aGVsbG8=\n");
+        input.push_str("-----END ENCRYPTED PRIVATE KEY-----\n");
+        input.push_str("trailing commentary ignored\n");
+        let p = parse(input).unwrap();
+        assert_eq!(p.tag(), "ENCRYPTED PRIVATE KEY");
+        assert_eq!(p.contents(), b"hello");
+    }
+
+    #[test]
+    fn error_missing_begin_tag() {
+        let err = parse("not a pem block\n-----END FOO-----\n").unwrap_err();
+        assert_eq!(err, PemError::MissingBeginTag);
+        assert_eq!(err.to_string(), "missing BEGIN tag");
+        assert!(err.source().is_none());
+    }
+
+    #[test]
+    fn error_missing_end_tag() {
+        let err = parse("-----BEGIN CERT-----\nAQID\n").unwrap_err();
+        assert_eq!(err, PemError::MissingEndTag);
+        assert_eq!(err.to_string(), "missing END tag");
+        assert!(err.source().is_none());
+    }
+
+    #[test]
+    fn error_mismatched_tags() {
+        let err = parse("-----BEGIN CERT-----\nAQID\n-----END KEY-----\n").unwrap_err();
+        assert_eq!(
+            err,
+            PemError::MismatchedTags("CERT".to_string(), "KEY".to_string())
+        );
+        assert_eq!(
+            err.to_string(),
+            "mismatching BEGIN (\"CERT\") and END (\"KEY\") tags"
+        );
+        assert!(err.source().is_none());
+    }
+
+    #[test]
+    fn error_invalid_base64() {
+        let err = parse("-----BEGIN DATA-----\n***invalid***\n-----END DATA-----\n").unwrap_err();
+        match &err {
+            PemError::InvalidData(_) => {}
+            other => panic!("expected InvalidData, got {:?}", other),
+        }
+        assert!(err.to_string().starts_with("invalid data: "));
+        assert!(err.source().is_some());
+    }
+
+    #[test]
+    fn parse_many_reports_malformed_later_block() {
+        let mut input = String::from("-----BEGIN A-----\nAQID\n-----END A-----\n");
+        input.push_str("-----BEGIN B-----\nBAUG\n-----END C-----\n");
+        let err = parse_many(input).unwrap_err();
+        assert_eq!(
+            err,
+            PemError::MismatchedTags("B".to_string(), "C".to_string())
+        );
+    }
+}
