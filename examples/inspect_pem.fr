@@ -1,0 +1,25 @@
+use pem::{EncodeConfig, LineEnding, Pem};
+
+fn main() {
+    let blocks = vec![
+        Pem::new("CERTIFICATE", Vec::from(b"example certificate DER payload")),
+        Pem::new("PUBLIC KEY", Vec::from(b"example public key DER payload")),
+    ];
+
+    let bundle = pem::encode_many_config(
+        blocks.as_slice(),
+        EncodeConfig::new().set_line_ending(LineEnding::Lf),
+    );
+    println!("{}", bundle);
+
+    let parsed = pem::parse_many(bundle.as_bytes()).unwrap();
+    for i in 0..parsed.len() {
+        let block = &parsed[i];
+        println!(
+            "block {}: tag={:?}, bytes={}",
+            i,
+            block.tag(),
+            block.contents().len()
+        );
+    }
+}

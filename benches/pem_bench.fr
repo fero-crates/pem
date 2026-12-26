@@ -1,0 +1,47 @@
+use std::bench::{Bencher, black_box};
+
+use pem::Pem;
+
+fn make_payload(len: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(len);
+    let mut x: u32 = 0x1234_5678;
+    for _ in 0..len {
+        x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        out.push((x >> 24) as u8);
+    }
+    out
+}
+
+#[bench]
+fn encode_cert_2k(b: &mut Bencher) {
+    let block = Pem::new("CERTIFICATE", make_payload(2048));
+    b.set_bytes(2048);
+    b.iter(|| {
+        let s = pem::encode(black_box(&block));
+        black_box(s.len())
+    });
+}
+
+#[bench]
+fn parse_cert_2k(b: &mut Bencher) {
+    let encoded = pem::encode(&Pem::new("CERTIFICATE", make_payload(2048)));
+    b.set_bytes(encoded.len() as u64);
+    b.iter(|| {
+        let p = pem::parse(black_box(encoded.as_bytes())).unwrap();
+        black_box(p.contents().len())
+    });
+}
+
+#[bench]
+fn parse_many_10_certs(b: &mut Bencher) {
+    let mut blocks = Vec::with_capacity(10);
+    for _ in 0..10 {
+        blocks.push(Pem::new("CERTIFICATE", make_payload(1024)));
+    }
+    let bundle = pem::encode_many(blocks.as_slice());
+    b.set_bytes(bundle.len() as u64);
+    b.iter(|| {
+        let parsed = pem::parse_many(black_box(bundle.as_bytes())).unwrap();
+        black_box(parsed.len())
+    });
+}

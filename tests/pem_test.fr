@@ -1,0 +1,60 @@
+use std::error::Error;
+
+use pem::{EncodeConfig, LineEnding, Pem, PemError};
+
+#[test]
+fn encode_and_parse_bundle_roundtrip() {
+    let mut cert = Vec::with_capacity(256);
+    for i in 0..256usize {
+        cert.push((i as u8).wrapping_mul(37).wrapping_add(11));
+    }
+    let key = vec![0x30u8, 0x82, 0x01, 0x22, 0x02, 0x01, 0x00];
+    let blocks = vec![
+        Pem::new("CERTIFICATE", cert.clone()),
+        Pem::new("PRIVATE KEY", key),
+    ];
+
+    let crlf = pem::encode_many(blocks.as_slice());
+    assert!(crlf.contains("\r\n"));
+    assert_eq!(pem::parse_many(crlf.as_bytes()).unwrap(), blocks);
+
+    let lf = pem::encode_many_config(
+        blocks.as_slice(),
+        EncodeConfig::new().set_line_ending(LineEnding::Lf),
+    );
+    assert!(!lf.contains('\r'));
+    assert_eq!(pem::parse_many(lf.as_str()).unwrap(), blocks);
+}
+
+#[test]
+fn leading_whitespace_on_begin_and_end_boundaries() {
+    let text = "  -----BEGIN MESSAGE-----  \n  aGVsbG8=  \n  -----END MESSAGE-----  \n";
+    let p = pem::parse(text).unwrap();
+    assert_eq!(p.tag(), "MESSAGE");
+    assert_eq!(p.contents(), b"hello");
+}
+
+#[test]
+fn rfc1421_folded_headers_and_invalid_colon_body() {
+    let mut valid = String::from("-----BEGIN RSA PRIVATE KEY-----\n");
+    valid.push_str("Proc-Type: 4,ENCRYPTED\n");
+    valid.push_str("DEK-Info: AES-256-CBC,\n");
+    valid.push_str("\t00112233445566778899AABBCCDDEEFF\n");
+    valid.push('\n');
+    valid.push_str("aGVsbG8=\n");
+    valid.push_str("-----END RSA PRIVATE KEY-----\n");
+    let p = pem::parse(valid.as_str()).unwrap();
+    assert_eq!(p.tag(), "RSA PRIVATE KEY");
+    assert_eq!(p.contents(), b"hello");
+
+    let missing_blank = "-----BEGIN DATA-----\nProc-Type: 4,ENCRYPTED\n-----END DATA-----\n";
+    let err = pem::parse(missing_blank).unwrap_err();
+    assert!(matches!(err, PemError::InvalidData(_)));
+    assert!(err.source().is_some());
+}
+
+#[test]
+fn empty_tag_is_ignored_as_not_a_boundary() {
+    let err = pem::parse("-----BEGIN -----\nAQID\n-----END -----\n").unwrap_err();
+    assert_eq!(err, PemError::MissingBeginTag);
+}
